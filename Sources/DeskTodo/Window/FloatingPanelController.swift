@@ -137,6 +137,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private func observeSettings() {
         store.$settings
             .removeDuplicates()
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] newSettings in
                 self?.applySettings(newSettings)
             }

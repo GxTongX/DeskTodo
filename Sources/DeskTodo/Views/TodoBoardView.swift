@@ -73,9 +73,7 @@ struct TodoBoardView: View {
 
             // 1-click PinMode switch
             Button {
-                withAnimation(.easeInOut(duration: 0.15)) {
-                    store.settings.pinMode = store.settings.pinMode.toggled
-                }
+                store.settings.pinMode = store.settings.pinMode.toggled
             } label: {
                 HStack(spacing: 3) {
                     Image(systemName: store.settings.pinMode.symbolName)
@@ -83,6 +81,7 @@ struct TodoBoardView: View {
                     Text(store.settings.pinMode == .floating ? "置顶" : "桌面")
                         .font(.system(size: 11, weight: .medium))
                 }
+                .fixedSize()
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(
