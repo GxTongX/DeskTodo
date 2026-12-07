@@ -101,10 +101,17 @@ final class TodoStore: ObservableObject {
             settings = decoded
         }
 
-        if FileManager.default.fileExists(atPath: jsonFileURL.path),
-           let data = try? Data(contentsOf: jsonFileURL),
-           let decoded = try? JSONDecoder().decode([TodoItem].self, from: data) {
-            items = decoded
+        if FileManager.default.fileExists(atPath: jsonFileURL.path) {
+            if let data = try? Data(contentsOf: jsonFileURL),
+               let decoded = decodeItems(from: data) {
+                items = decoded
+            } else {
+                // Never overwrite an existing unreadable file; keep a backup copy instead.
+                let backupURL = storageDirectory.appendingPathComponent("todos.backup.json")
+                try? FileManager.default.removeItem(at: backupURL)
+                try? FileManager.default.copyItem(at: jsonFileURL, to: backupURL)
+                items = []
+            }
         } else {
             items = [
                 TodoItem(title: "点击圆圈可完成任务，双击文字可编辑", priority: .normal),
@@ -113,6 +120,21 @@ final class TodoStore: ObservableObject {
             ]
             saveItems()
         }
+    }
+
+    private func decodeItems(from data: Data) -> [TodoItem]? {
+        let isoDecoder = JSONDecoder()
+        isoDecoder.dateDecodingStrategy = .iso8601
+        if let decoded = try? isoDecoder.decode([TodoItem].self, from: data) {
+            return decoded
+        }
+
+        let fallbackDecoder = JSONDecoder()
+        if let decoded = try? fallbackDecoder.decode([TodoItem].self, from: data) {
+            return decoded
+        }
+
+        return nil
     }
 
     private func saveItems() {

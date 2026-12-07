@@ -29,13 +29,12 @@ struct TodoBoardView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(
                     store.settings.pinMode == .floating
                         ? Color.accentColor.opacity(0.35)
-                        : Color.primary.opacity(0.14),
+                        : Color.primary.opacity(0.16),
                     lineWidth: 1
                 )
         )
