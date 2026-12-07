@@ -13,6 +13,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     let focusInputSubject = PassthroughSubject<Void, Never>()
 
     private let store: TodoStore
+    private let defaults: UserDefaults
     private var cancellables = Set<AnyCancellable>()
     private let frameDefaultsKey = "DeskTodo.WindowFrame.v1"
     private let expandedHeightKey = "DeskTodo.ExpandedHeight.v1"
@@ -25,9 +26,12 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private let maxWidth: CGFloat = 560
     private let maxExpandedHeight: CGFloat = 900
     private var isAdjustingCollapse = false
+    /// Temporarily elevates a desktop-layer panel to `.floating` while summoned via shortcut so it's visible over apps.
+    private var isTemporarilyElevated = false
 
-    init(store: TodoStore) {
+    init(store: TodoStore, defaults: UserDefaults = .standard) {
         self.store = store
+        self.defaults = defaults
 
         let initialRect = NSRect(x: 0, y: 0, width: 320, height: 420)
         self.panel = DeskTodoPanel(
@@ -55,6 +59,9 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             onOpenStorageFolder: { [weak store] in
                 guard let dir = store?.storageDirectory else { return }
                 NSWorkspace.shared.open(dir)
+            },
+            onDismissTemporaryElevation: { [weak self] in
+                self?.dismissTemporaryElevationIfNeeded()
             }
         )
 
@@ -88,30 +95,58 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     }
 
     func showAndFocus() {
-        if store.settings.isCollapsed {
+        let wasCollapsed = store.settings.isCollapsed
+        if wasCollapsed {
             store.settings.isCollapsed = false
+            applyCollapsedState(false)
+        }
+        if store.settings.pinMode == .desktop {
+            isTemporarilyElevated = true
+            panel.level = .floating
+            panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         }
         panel.orderFrontRegardless()
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
-        focusInputSubject.send(())
+        DispatchQueue.main.asyncAfter(deadline: .now() + (wasCollapsed ? 0.08 : 0.03)) { [weak self] in
+            self?.focusInputSubject.send(())
+        }
     }
 
     func show() {
+        isTemporarilyElevated = false
         applyPinMode(store.settings.pinMode)
         panel.orderFrontRegardless()
     }
 
     func hide() {
+        isTemporarilyElevated = false
         panel.orderOut(nil)
     }
 
     func toggleVisibilityAndFocus() {
-        if panel.isVisible && panel.isKeyWindow && !store.settings.isCollapsed {
-            hide()
+        if store.settings.pinMode == .desktop {
+            if isTemporarilyElevated && panel.isVisible && panel.isKeyWindow {
+                // Return cleanly back to desktop wallpaper layer instead of hiding from desktop.
+                dismissTemporaryElevationIfNeeded()
+            } else {
+                showAndFocus()
+            }
         } else {
-            showAndFocus()
+            if panel.isVisible && panel.isKeyWindow && !store.settings.isCollapsed {
+                hide()
+            } else {
+                showAndFocus()
+            }
         }
+    }
+
+    func dismissTemporaryElevationIfNeeded() {
+        guard isTemporarilyElevated else { return }
+        isTemporarilyElevated = false
+        applyPinMode(store.settings.pinMode)
+        panel.resignKey()
+        NSApp.deactivate()
     }
 
     func resetToTopRight() {
@@ -126,7 +161,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         panel.setFrame(NSRect(origin: origin, size: NSSize(width: defaultWidth, height: height)), display: true, animate: false)
         isAdjustingCollapse = false
         if !store.settings.isCollapsed {
-            UserDefaults.standard.set(Double(defaultExpandedHeight), forKey: expandedHeightKey)
+            defaults.set(Double(defaultExpandedHeight), forKey: expandedHeightKey)
         }
         saveFrame()
         show()
@@ -136,6 +171,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
     private func observeSettings() {
         store.$settings
+            .dropFirst()
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] newSettings in
@@ -150,7 +186,9 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             .sink { [weak self] _ in
                 guard let self else { return }
                 self.ensureOnScreen()
-                self.applyPinMode(self.store.settings.pinMode)
+                if !self.isTemporarilyElevated {
+                    self.applyPinMode(self.store.settings.pinMode)
+                }
                 self.panel.contentView?.needsDisplay = true
                 self.panel.invalidateShadow()
             }
@@ -166,7 +204,12 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     }
 
     private func applySettings(_ settings: AppSettings) {
-        applyPinMode(settings.pinMode)
+        if settings.pinMode == .floating {
+            isTemporarilyElevated = false
+        }
+        if !isTemporarilyElevated {
+            applyPinMode(settings.pinMode)
+        }
         panel.alphaValue = CGFloat(min(max(settings.opacity, 0.45), 1.0))
         applyCollapsedState(settings.isCollapsed)
     }
@@ -192,14 +235,14 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
         if collapsed {
             if frame.height >= minExpandedHeight {
-                UserDefaults.standard.set(Double(frame.height), forKey: expandedHeightKey)
+                defaults.set(Double(frame.height), forKey: expandedHeightKey)
             }
             panel.minSize = NSSize(width: 240, height: collapsedHeight)
             panel.maxSize = NSSize(width: maxWidth, height: collapsedHeight)
             frame.size.height = collapsedHeight
             frame.origin.y = topEdge - collapsedHeight
         } else {
-            let savedHeight = UserDefaults.standard.double(forKey: expandedHeightKey)
+            let savedHeight = defaults.double(forKey: expandedHeightKey)
             let targetHeight = CGFloat(savedHeight >= Double(minExpandedHeight) ? savedHeight : Double(defaultExpandedHeight))
             panel.minSize = NSSize(width: minWidth, height: minExpandedHeight)
             panel.maxSize = NSSize(width: maxWidth, height: maxExpandedHeight)
@@ -209,6 +252,9 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
             if let visible = (panel.screen ?? NSScreen.main)?.visibleFrame {
                 if frame.minY < visible.minY + 12 {
                     frame.origin.y = visible.minY + 12
+                }
+                if frame.maxY > visible.maxY - 8 {
+                    frame.origin.y = visible.maxY - frame.size.height - 8
                 }
             }
         }
@@ -223,14 +269,14 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     // MARK: - Frame Persistence
 
     private func restoreFrameOrPlaceTopRight() {
-        if let saved = UserDefaults.standard.string(forKey: frameDefaultsKey) {
+        if let saved = defaults.string(forKey: frameDefaultsKey) {
             var rect = NSRectFromString(saved)
             if rect.width >= 240, rect.height >= collapsedHeight,
                NSScreen.screens.contains(where: { $0.visibleFrame.intersects(rect) }) {
                 if store.settings.isCollapsed {
                     let topEdge = rect.maxY
                     if rect.height >= minExpandedHeight {
-                        UserDefaults.standard.set(Double(rect.height), forKey: expandedHeightKey)
+                        defaults.set(Double(rect.height), forKey: expandedHeightKey)
                     }
                     rect.size.height = collapsedHeight
                     rect.origin.y = topEdge - collapsedHeight
@@ -254,9 +300,9 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     }
 
     private func saveFrame() {
-        UserDefaults.standard.set(NSStringFromRect(panel.frame), forKey: frameDefaultsKey)
+        defaults.set(NSStringFromRect(panel.frame), forKey: frameDefaultsKey)
         if !store.settings.isCollapsed && panel.frame.height >= minExpandedHeight {
-            UserDefaults.standard.set(Double(panel.frame.height), forKey: expandedHeightKey)
+            defaults.set(Double(panel.frame.height), forKey: expandedHeightKey)
         }
     }
 
@@ -267,6 +313,13 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     func windowDidResize(_ notification: Notification) {
         if !isAdjustingCollapse {
             saveFrame()
+        }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        if isTemporarilyElevated {
+            isTemporarilyElevated = false
+            applyPinMode(store.settings.pinMode)
         }
     }
 }

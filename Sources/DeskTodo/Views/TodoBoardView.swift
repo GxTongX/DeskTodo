@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import SwiftUI
 
@@ -5,6 +6,7 @@ struct TodoBoardView: View {
     @ObservedObject var store: TodoStore
     let focusInputPublisher: AnyPublisher<Void, Never>
     let onOpenStorageFolder: () -> Void
+    let onDismissTemporaryElevation: () -> Void
 
     @State private var draftText = ""
     @State private var draftPriority: TodoPriority = .normal
@@ -117,6 +119,8 @@ struct TodoBoardView: View {
 
             // Collapse / Expand
             Button {
+                showSettings = false
+                editingItemID = nil
                 store.settings.isCollapsed.toggle()
             } label: {
                 Image(systemName: store.settings.isCollapsed ? "chevron.down" : "chevron.up")
@@ -169,6 +173,10 @@ struct TodoBoardView: View {
                 .focused($isInputFocused)
                 .onSubmit {
                     submitNewTask()
+                }
+                .onExitCommand {
+                    isInputFocused = false
+                    onDismissTemporaryElevation()
                 }
 
             if !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -267,6 +275,11 @@ struct TodoBoardView: View {
                     .onExitCommand {
                         editingItemID = nil
                     }
+                    .onChange(of: isEditFieldFocused) { _, focused in
+                        if !focused && editingItemID == item.id {
+                            commitEdit(item)
+                        }
+                    }
             } else {
                 Text(item.title)
                     .font(.system(size: 13))
@@ -330,6 +343,34 @@ struct TodoBoardView: View {
         )
         .onHover { hovering in
             hoveredItemID = hovering ? item.id : (hoveredItemID == item.id ? nil : hoveredItemID)
+        }
+        .contextMenu {
+            Button("编辑") {
+                editingItemID = item.id
+                editingText = item.title
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+                    isEditFieldFocused = true
+                }
+            }
+            if !item.isDone {
+                Button("切换优先级（当前：\(item.priority.label)）") {
+                    store.cyclePriority(item)
+                }
+                Button("上移") {
+                    store.moveUp(item)
+                }
+                Button("下移") {
+                    store.moveDown(item)
+                }
+            }
+            Button("复制文字") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(item.title, forType: .string)
+            }
+            Divider()
+            Button("删除", role: .destructive) {
+                store.delete(item)
+            }
         }
     }
 

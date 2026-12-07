@@ -16,17 +16,22 @@ final class TodoStore: ObservableObject {
     }
 
     private var isLoaded = false
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private let settingsKey = "DeskTodo.AppSettings.v1"
 
     let storageDirectory: URL
     private var jsonFileURL: URL { storageDirectory.appendingPathComponent("todos.json") }
     private var markdownFileURL: URL { storageDirectory.appendingPathComponent("todo.md") }
 
-    init() {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".desktodo")
-        self.storageDirectory = appSupport.appendingPathComponent("DeskTodo", isDirectory: true)
+    init(storageDirectory: URL? = nil, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let storageDirectory {
+            self.storageDirectory = storageDirectory
+        } else {
+            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".desktodo")
+            self.storageDirectory = appSupport.appendingPathComponent("DeskTodo", isDirectory: true)
+        }
         loadAll()
         isLoaded = true
     }

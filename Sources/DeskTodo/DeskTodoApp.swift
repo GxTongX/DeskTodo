@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var cancellables = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        setupStandardEditMenu()
         store = TodoStore()
         panelController = FloatingPanelController(store: store)
         setupStatusItem()
@@ -31,15 +32,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panelController.show()
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        panelController?.showAndFocus()
+        return true
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         hotKey.unregister()
+    }
+
+    // MARK: - Standard Edit Menu (enables Cmd+C/V/X/A/Z in TextFields for accessory apps)
+
+    private func setupStandardEditMenu() {
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        let appMenu = NSMenu()
+        appMenu.addItem(NSMenuItem(title: "退出 DeskTodo", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appMenuItem.submenu = appMenu
+
+        let editMenuItem = NSMenuItem()
+        mainMenu.addItem(editMenuItem)
+        let editMenu = NSMenu(title: "编辑")
+        editMenu.addItem(NSMenuItem(title: "撤销", action: Selector(("undo:")), keyEquivalent: "z"))
+        let redoItem = NSMenuItem(title: "重做", action: Selector(("redo:")), keyEquivalent: "z")
+        redoItem.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(redoItem)
+        editMenu.addItem(.separator())
+        editMenu.addItem(NSMenuItem(title: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        editMenu.addItem(NSMenuItem(title: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        editMenu.addItem(NSMenuItem(title: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        editMenu.addItem(NSMenuItem(title: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        editMenuItem.submenu = editMenu
+
+        NSApp.mainMenu = mainMenu
     }
 
     // MARK: - Menu Bar
 
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        updateStatusItemBadge()
+        updateStatusItemBadge(remainingCount: store.remainingCount)
 
         let menu = NSMenu()
         menu.delegate = self
@@ -48,21 +82,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func observeBadgeCount() {
         store.$items
-            .sink { [weak self] _ in
-                self?.updateStatusItemBadge()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] items in
+                let remaining = items.filter { !$0.isDone }.count
+                self?.updateStatusItemBadge(remainingCount: remaining)
             }
             .store(in: &cancellables)
     }
 
-    private func updateStatusItemBadge() {
+    private func updateStatusItemBadge(remainingCount: Int) {
         guard let button = statusItem?.button else { return }
         let image = NSImage(systemSymbolName: "checklist", accessibilityDescription: "DeskTodo")
         image?.isTemplate = true
         button.image = image
         button.imagePosition = .imageLeading
 
-        let count = store.remainingCount
-        button.title = count > 0 ? " \(count)" : ""
+        button.title = remainingCount > 0 ? " \(remainingCount)" : ""
         button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
     }
 
