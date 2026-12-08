@@ -22,7 +22,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
     private let defaultWidth: CGFloat = 320
     private let defaultExpandedHeight: CGFloat = 420
     private let minExpandedHeight: CGFloat = 180
-    private let minWidth: CGFloat = 260
+    private let minWidth: CGFloat = 290
     private let maxWidth: CGFloat = 560
     private let maxExpandedHeight: CGFloat = 900
     private var isAdjustingCollapse = false

@@ -50,10 +50,11 @@ final class TodoStore: ObservableObject {
         return active + completed
     }
 
-    func add(title: String, priority: TodoPriority = .normal) {
+    func add(title: String, notes: String = "", priority: TodoPriority = .normal) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        let item = TodoItem(title: trimmed, priority: priority)
+        let cleanedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let item = TodoItem(title: trimmed, notes: cleanedNotes, priority: priority)
         items.insert(item, at: 0)
     }
 
@@ -66,7 +67,20 @@ final class TodoStore: ObservableObject {
     func updateTitle(_ item: TodoItem, newTitle: String) {
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
+        guard items[idx].title != trimmed else { return }
         items[idx].title = trimmed
+    }
+
+    func updateNotes(_ item: TodoItem, newNotes: String) {
+        guard let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
+        guard items[idx].notes != newNotes else { return }
+        items[idx].notes = newNotes
+    }
+
+    func setPriority(_ item: TodoItem, priority: TodoPriority) {
+        guard let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
+        guard items[idx].priority != priority else { return }
+        items[idx].priority = priority
     }
 
     func cyclePriority(_ item: TodoItem) {
@@ -119,7 +133,11 @@ final class TodoStore: ObservableObject {
             }
         } else {
             items = [
-                TodoItem(title: "点击圆圈可完成任务，双击文字可编辑", priority: .normal),
+                TodoItem(
+                    title: "点击任意任务可展开编辑详细描述",
+                    notes: "支持多行文本、粘贴链接与自动保存；点击「收起」或按 Esc 即可合上详情卡片。",
+                    priority: .normal
+                ),
                 TodoItem(title: "点右上角按钮可切换「悬浮置顶 / 贴在桌面」", priority: .medium),
                 TodoItem(title: "按 ⌥T 可随时显隐面板并聚焦输入框", priority: .normal)
             ]
@@ -163,6 +181,7 @@ final class TodoStore: ObservableObject {
             for item in active {
                 let prefix = item.priority == .high ? "[!] " : (item.priority == .medium ? "[*] " : "")
                 lines.append("- [ ] \(prefix)\(item.title)")
+                appendNotesMarkdown(item.notes, to: &lines)
             }
             lines.append("")
         }
@@ -171,12 +190,21 @@ final class TodoStore: ObservableObject {
             lines.append("## 已完成")
             for item in completed {
                 lines.append("- [x] \(item.title)")
+                appendNotesMarkdown(item.notes, to: &lines)
             }
             lines.append("")
         }
 
         let content = lines.joined(separator: "\n")
         try? content.write(to: markdownFileURL, atomically: true, encoding: .utf8)
+    }
+
+    private func appendNotesMarkdown(_ notes: String, to lines: inout [String]) {
+        let trimmed = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        for rawLine in trimmed.components(separatedBy: .newlines) {
+            lines.append("  > \(rawLine)")
+        }
     }
 
     private func saveSettings() {
